@@ -3,6 +3,7 @@ import os
 import textwrap
 import tomllib
 from bpy.types import Panel
+from . import feedback
 
 FULL_URL = "https://mendbox.gumroad.com/l/quadfix"
 FULL_TEXT = "Full version fills holes with a clean quad grid (no triangle fans) and bridges two edge loops with quads."
@@ -34,6 +35,7 @@ class QUADFIXLITE_PT_panel(Panel):
     bl_category = "QuadFix Lite"
     bl_context = "mesh_edit"
 
+    @feedback.below
     def draw(self, context):
         p = context.scene.quadfix_lite
         col = self.layout.column(align=True)
