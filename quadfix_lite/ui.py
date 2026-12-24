@@ -3,7 +3,7 @@ import os
 import textwrap
 import tomllib
 from bpy.types import Panel
-from . import feedback
+from . import feedback, upsell
 
 FULL_URL = "https://mendbox.gumroad.com/l/quadfix"
 FULL_TEXT = "Full version fills holes with a clean quad grid (no triangle fans) and bridges two edge loops with quads."
@@ -59,9 +59,11 @@ class QUADFIXLITE_PT_panel(Panel):
         if p.report:
             col.separator()
             col.label(text=p.report, icon="INFO")
+        upsell.draw_locked(self.layout, "Holes", "MESH_GRID", ("Fill Holes with Quads",))
+        upsell.draw_locked(self.layout, "Bridge", "EDGESEL", ("Bridge to Quads",))
         box = self.layout.box()
         wrapped(box, context, FULL_TEXT, "INFO")
-        box.operator("wm.url_open", text="Get the full version", icon="URL").url = FULL_URL
+        upsell.draw_full(box)
         self.layout.label(text=f"QuadFix Lite v{VERSION}")
 
 
