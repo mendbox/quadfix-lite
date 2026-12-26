@@ -2,6 +2,7 @@
 Exit code 1 on any failure. Every case runs under a matrix of select modes and
 selection variants; every result is checked against mesh invariants."""
 import bpy, bmesh, sys, os, time, math, traceback, hashlib, re
+sys.dont_write_bytecode = True
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "tests"))
 import quadfix_lite
@@ -128,8 +129,6 @@ def run_case(name, maker, op, variants=("all", "half"), modes=("V", "E", "F"), e
                 before = mesh_report(obj); a0 = attrs(obj)
                 bpy.ops.object.mode_set(mode="EDIT")
                 bpy.context.tool_settings.mesh_select_mode = MODES[mode]
-                if "merge_dist" in expect:
-                    bpy.context.scene.quadfix_lite.merge_dist = expect["merge_dist"]
                 untouched = select_variant(obj, variant)
                 h_before = face_hash(obj, untouched) if untouched else None
                 unsel = unselected_faces(obj, hidden=variant == "hidden") if variant != "all" else set()
@@ -170,14 +169,12 @@ def run_case(name, maker, op, variants=("all", "half"), modes=("V", "E", "F"), e
                         errs.append(f"{len(shown)} hidden faces came back visible")
                     if any(f.hide and f.select for f in obj.data.polygons):
                         errs.append("hidden faces selected")
-                if variant in ("all", "half") and (op is CLEAN or op is NGONS):
+                if variant in ("all", "half") and op is NGONS:
                     # the faces the operator rebuilds replace selected ones: whatever was not unselected before
                     # is selected afterwards, in every select mode
                     dropped = sum(1 for k, (chosen, _) in now.items() if k not in unsel and not chosen)
                     if dropped:
                         errs.append(f"{dropped} faces lost their selection")
-                if op is CLEAN and variant in ("all", "half") and "Nothing cleaned" in msg:
-                    errs.append(f"selected faces, but the report says {msg!r}")
                 if len(objs) == 1 and ("more object" in msg or " objects: " in msg):
                     errs.append(f"one object in Edit Mode, but the report says {msg!r}")
                 if after["bad_wind"] > before["bad_wind"]:
@@ -193,7 +190,7 @@ def run_case(name, maker, op, variants=("all", "half"), modes=("V", "E", "F"), e
                     errs.append(f"took {dt:.1f}s > {timeout}s")
                 if variant == "all":
                     for k, v in expect.items():
-                        if k in ("loose_ok", "folds_ok", "cancel_ok", "half_cleans", "select_ok", "merge_dist"): continue
+                        if k in ("loose_ok", "folds_ok", "cancel_ok", "half_cleans", "select_ok"): continue
                         if callable(v):
                             if not v(before, after): errs.append(f"expect {k} failed: {after}")
                         elif after.get(k) != v:
@@ -215,31 +212,6 @@ def _passed(label, errs):
         FAILS.append((label, errs, None, None)); print(f"FAIL  {label}: " + "; ".join(errs))
     else:
         PASSES += 1; print(f"ok    {label}")
-
-
-def single_edge_case():
-    """Only Selected with one selected edge in Edge select mode: its faces are not selected, so nothing may
-    change, and the report has to say why instead of a silent no-op."""
-    label = "single edge clean [E]"
-    try:
-        reset(); obj = make_ai_like_mesh(); h0 = face_hash(obj)
-        obj.select_set(True); bpy.context.view_layer.objects.active = obj
-        bpy.ops.object.mode_set(mode="EDIT")
-        bpy.context.tool_settings.mesh_select_mode = MODES["E"]
-        bpy.ops.mesh.select_all(action="DESELECT")
-        bm = bmesh.from_edit_mesh(obj.data)
-        e = next(e for e in bm.edges if len(e.link_faces) == 2)
-        e.select = True
-        bm.select_flush_mode(); bmesh.update_edit_mesh(obj.data)
-        CLEAN()
-        msg = bpy.context.scene.quadfix_lite.report
-        bpy.ops.object.mode_set(mode="OBJECT")
-        errs = []
-        if face_hash(obj) != h0: errs.append("mesh changed")
-        if "Nothing cleaned" not in msg: errs.append(f"no explanation in the report: {msg!r}")
-        _passed(label, errs)
-    except Exception:
-        FAILS.append((label, [traceback.format_exc().splitlines()[-1]], None, None)); print(f"ERROR {label}:\n" + traceback.format_exc())
 
 
 def multi_case(name, maker, op, changed=False, selects=False, warns=None, half=False, summed=False, undo=False,
@@ -295,8 +267,6 @@ def multi_case(name, maker, op, changed=False, selects=False, warns=None, half=F
         if shared:
             m = re.search(r"verts (\d+)→(\d+),", msg)
             if "object" in msg: errs.append(f"one mesh, but the report says {msg!r}")
-            if op is CLEAN and (not m or (int(m.group(1)), int(m.group(2))) != (nv0[0], len(objs[0].data.vertices))):
-                errs.append(f"report {msg!r} does not carry the counts of the one mesh")
             if same[0]: errs.append("the mesh was not processed")
         if selects:
             if not all(same): errs.append("select changed geometry")
@@ -310,33 +280,6 @@ def multi_case(name, maker, op, changed=False, selects=False, warns=None, half=F
             errs.append("the active object was not processed")
         if warns and warns not in msg:
             errs.append(f"report does not mention the other object: {msg!r}")
-        _passed(label, errs)
-    except Exception:
-        FAILS.append((label, [traceback.format_exc().splitlines()[-1]], None, None)); print(f"ERROR {label}:\n" + traceback.format_exc())
-
-
-def second_run_case():
-    """Clean twice on the same half selection in Face mode: the second run has little left to do, and it must
-    say so with numbers, not with the "nothing cleaned" hint for a selection without faces. The selection the
-    first run leaves must be the whole selected half (nothing dropped, nothing gained)."""
-    label = "clean twice [F/half]"
-    try:
-        reset(); obj = make_ai_like_mesh()
-        obj.select_set(True); bpy.context.view_layer.objects.active = obj
-        bpy.ops.object.mode_set(mode="EDIT")
-        bpy.context.tool_settings.mesh_select_mode = MODES["F"]
-        select_variant(obj, "half")
-        unsel = unselected_faces(obj)
-        CLEAN(); CLEAN()
-        msg = bpy.context.scene.quadfix_lite.report
-        bpy.ops.object.mode_set(mode="OBJECT")
-        now = all_faces(obj)
-        errs = []
-        if "Nothing cleaned" in msg: errs.append(f"second run reports {msg!r}")
-        bad = [k for k in unsel if k not in now or now[k][0]]
-        if bad: errs.append(f"{len(bad)} unselected faces changed or selected after two runs")
-        dropped = sum(1 for k, (chosen, _) in now.items() if k not in unsel and not chosen)
-        if dropped: errs.append(f"{dropped} faces lost their selection after two runs")
         _passed(label, errs)
     except Exception:
         FAILS.append((label, [traceback.format_exc().splitlines()[-1]], None, None)); print(f"ERROR {label}:\n" + traceback.format_exc())
@@ -388,51 +331,30 @@ def undo_case(name, maker, op):
         SKIPS.append((label, str(e).splitlines()[-1])); print(f"SKIP  {label}: {str(e).splitlines()[-1]}")
 
 
-CLEAN = bpy.ops.quadfix_lite.clean
 NGONS = bpy.ops.quadfix_lite.ngons_to_quads
 SELECT = bpy.ops.quadfix_lite.select_bad
 assert "fill_quads" not in dir(bpy.ops.quadfix_lite), "Lite must not contain hole filling"
+assert "clean" not in dir(bpy.ops.quadfix_lite), "the Boolean cleanup is CleanQuad's, not Lite's"
 
-# Clean keeps the 24-triangle pole cap of the cutter sphere (clean topology): 118 quads + 28 tris
-run_case("boolean clean", make_boolean_junk, CLEAN, expect=dict(quads=lambda b, a: a["quads"] >= 118 and a["tris"] <= 28, ngons=12))
 run_case("boolean ngons", make_boolean_junk, NGONS, expect=dict(quads=lambda b, a: a["quads"] >= 129, half_cleans=1))
-run_case("tri scan clean", make_triangulated_scan, CLEAN, expect=dict(quads=lambda b, a: a["quads"] > 380), variants=("all",))
 run_case("tri scan ngons", make_triangulated_scan, NGONS, expect=dict(quads=lambda b, a: a["quads"] > 500), variants=("all",))
 run_case("ai-like ngons", make_ai_like_mesh, NGONS, variants=("all", "half", "hidden"),
          expect=dict(quads=lambda b, a: a["quads"] > b["faces"] * 0.3, half_cleans=1))
-run_case("ai-like clean", make_ai_like_mesh, CLEAN, variants=("all", "half", "hidden"), expect=dict(half_cleans=1))
 run_case("attributed ngons", make_attributed_holed_sphere, NGONS)
-run_case("attributed clean", make_attributed_holed_sphere, CLEAN)
-run_case("single quad clean", make_single_quad, CLEAN, variants=("all",))
 run_case("select bad", make_holed_sphere, SELECT, variants=("all", "none", "hidden"), expect=dict(select_ok=1))
 select_holes_case()
 # ---- partial selection: the selected part is cleaned, nothing else changes (shape, UVs, material, seam, sharp)
-run_case("inside-out clean", make_inside_out_junk, CLEAN, expect=dict(half_cleans=1))
-run_case("short border edge clean", make_short_border_edge, CLEAN, variants=("half",), expect=dict(half_cleans=1))
-run_case("marked ai-like clean", make_marked_ai_like, CLEAN, expect=dict(half_cleans=1))
 run_case("marked ai-like ngons", make_marked_ai_like, NGONS, expect=dict(half_cleans=1))
-run_case("flipped neighbours clean", make_flipped_neighbours, CLEAN, variants=("half",), expect=dict(half_cleans=1))
-# Merge Distance 0.01: the unselected faces are compared to 5 decimals, the short edges are 0.004 long
-run_case("short edge to border clean", make_short_edge_to_border, CLEAN, variants=("half",), expect=dict(half_cleans=1, merge_dist=0.01))
-run_case("needle on border clean", make_needle_on_border, CLEAN, variants=("half",), expect=dict(merge_dist=0.01))
 run_case("grid n-gon ngons", make_grid_ngon, NGONS, expect=dict(ngons=0))
-single_edge_case()
-second_run_case()
 # ---- several objects in Edit Mode
-multi_case("clean", make_two_scans, CLEAN, changed=True, summed=True)
-multi_case("clean half", make_two_scans, CLEAN, changed=True, half=True, summed=True)
-multi_case("clean undo", make_two_scans, CLEAN, undo=True)
-multi_case("clean linked duplicate", make_linked_scans, CLEAN, shared=True)
 multi_case("ngons linked duplicate", make_linked_scans, NGONS, shared=True)
 multi_case("ngons nothing to convert", make_two_cubes, NGONS, cancels=True, warns="not converted")
 multi_case("select bad", make_two_junk, SELECT, selects=True)
 multi_case("ngons", make_two_junk, NGONS, warns="not converted")
 # ---- nothing selected: must not crash, must not touch anything
-run_case("nothing selected clean", make_boolean_junk, CLEAN, variants=("none",), modes=("F",))
-for nm, mk, op in (("clean", make_triangulated_scan, CLEAN), ("ngons", make_triangulated_scan, NGONS)):
-    undo_case(nm, mk, op)
+undo_case("ngons", make_triangulated_scan, NGONS)
 if not QUICK:
-    run_case("big mesh clean", make_big_mesh, CLEAN, variants=("all",), modes=("F",), timeout=120)
+    run_case("big mesh ngons", make_big_mesh, NGONS, variants=("all",), modes=("F",), timeout=120)
 
 print(f"\n{PASSES} passed, {len(FAILS)} failed, {len(SKIPS)} skipped  (Blender {bpy.app.version_string})")
 for label, errs, b, a in FAILS:
