@@ -21,7 +21,7 @@ QuadFix Lite is a free, open-source Blender add-on that converts triangles and n
 
 | Button | What it does |
 |---|---|
-| **N-gons to Quads** | Triangulates curved n-gons and joins triangles into quads. Flat n-gons (caps, CAD faces) are left alone by default, so clean flat surfaces stay clean. |
+| **N-gons to Quads** | Triangulates curved n-gons and joins triangles into quads. Flat n-gons (caps, CAD faces) are left alone by default, so clean flat surfaces stay clean. Seams, sharp edges and material borders are kept (on by default); **Keep UV Islands** is optional. |
 | **Select Non-Quads & Holes** | Selects every triangle and n-gon and every open boundary edge, and prints the counts in the panel. |
 
 **Boolean cleanup in one click** is not part of Lite (it was until version 1.0.6). It is a separate paid add-on, **CleanQuad** ($5): it applies the Boolean, finds the cut and turns it into quads → [Gumroad](https://mendbox.gumroad.com/l/cleanquad) | [Superhive](https://superhivemarket.com/products/cleanquad)

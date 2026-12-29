@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "quadfix_lite"
-version = "1.0.7"
+version = "1.0.8"
 name = "QuadFix Lite - N-gons to Quads and Mesh Cleanup"
 tagline = "N-gons and triangles to quads, select non-quads and holes"
 maintainer = "Mendbox Studio"

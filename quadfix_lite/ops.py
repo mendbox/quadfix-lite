@@ -46,7 +46,8 @@ def _others_note(context, what):
     return f" ({n} more object{'s' if n != 1 else ''} in Edit Mode not {what}: this tool works on the active object)"
 
 
-def _to_quads_keep_selection(bm, faces, angle_face, angle_shape, aggressive):
+def _to_quads_keep_selection(bm, faces, angle_face, angle_shape, aggressive,
+                             keep_edges=False, keep_mats=False, keep_uvs=False):
     """Triangulate and join `faces`. In Face and Edge select mode the faces made here come back unselected, so the
     selection would shrink with every run: what replaces selected faces is selected again. Selected and
     unselected faces (Only Selected off) are converted apart, so nothing unselected ends up selected."""
@@ -55,7 +56,8 @@ def _to_quads_keep_selection(bm, faces, angle_face, angle_shape, aggressive):
         if not group:
             continue
         tri = bmesh.ops.triangulate(bm, faces=group, quad_method="BEAUTY", ngon_method="BEAUTY")
-        made = _tris_to_quads(bm, tri["faces"], angle_face, angle_shape, aggressive)
+        made = _tris_to_quads(bm, tri["faces"], angle_face, angle_shape, aggressive,
+                              keep_edges, keep_mats, keep_uvs)
         if chosen:
             for f in list(tri["faces"]) + list(made):
                 if f.is_valid:
@@ -74,13 +76,16 @@ def _is_planar(f, tol):
     return all(abs((v.co - c).dot(n)) <= tol * size for v in f.verts)
 
 
-def _tris_to_quads(bm, faces, angle_face, angle_shape, aggressive=False):
+def _tris_to_quads(bm, faces, angle_face, angle_shape, aggressive=False,
+                   keep_edges=False, keep_mats=False, keep_uvs=False):
+    """Join triangle pairs. keep_* = never join across a seam or sharp edge / a material border / a UV island
+    border (off for faces the add-on has just made itself, a hole patch has no marks inside)."""
     if aggressive:
         angle_face = angle_shape = radians(180)
     res = bmesh.ops.join_triangles(
         bm, faces=[f for f in faces if len(f.verts) == 3],
         angle_face_threshold=angle_face, angle_shape_threshold=angle_shape,
-        cmp_seam=False, cmp_sharp=False, cmp_uvs=False, cmp_vcols=False, cmp_materials=False)
+        cmp_seam=keep_edges, cmp_sharp=keep_edges, cmp_uvs=keep_uvs, cmp_vcols=False, cmp_materials=keep_mats)
     return res.get("faces", [])
 
 
@@ -98,6 +103,10 @@ class QuadFixLiteProps(PropertyGroup):
                               description="Leave flat n-gons untouched (clean on flat surfaces); only convert curved n-gons and triangles")
     aggressive: BoolProperty(name="Aggressive Quads", default=False,
                              description="Join any two triangles into a quad regardless of angle (fewest triangles, less regular shapes)")
+    keep_marks: BoolProperty(name="Keep Seams, Sharp & Materials", default=True,
+                             description="Do not join two triangles across a seam, a sharp edge or a material border")
+    keep_uvs: BoolProperty(name="Keep UV Islands", default=False,
+                           description="Do not join across a UV island border. May leave more triangles")
     report: bpy.props.StringProperty(name="Report", default="")
 
 
@@ -137,7 +146,8 @@ class QUADFIXLITE_OT_ngons_to_quads(Operator):
             return {"CANCELLED"}
         before = _stats(bm)
         if faces:
-            _to_quads_keep_selection(bm, faces, p.angle_face, p.angle_shape, p.aggressive)
+            _to_quads_keep_selection(bm, faces, p.angle_face, p.angle_shape, p.aggressive,
+                                     keep_edges=p.keep_marks, keep_mats=p.keep_marks, keep_uvs=p.keep_uvs)
         _update(obj, bm)
         after = _stats(bm)
         p.report = f"n-gons {before[2]}→{after[2]}, tris {before[0]}→{after[0]}, quads {before[1]}→{after[1]}" + note

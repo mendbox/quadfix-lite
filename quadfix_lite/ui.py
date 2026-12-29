@@ -59,6 +59,8 @@ class QUADFIXLITE_PT_panel(Panel):
         box.prop(p, "angle_shape")
         box.prop(p, "keep_planar")
         box.prop(p, "aggressive")
+        box.prop(p, "keep_marks")
+        box.prop(p, "keep_uvs")
         if p.report:
             col.separator()
             wrapped(col, context, p.report, "INFO")
